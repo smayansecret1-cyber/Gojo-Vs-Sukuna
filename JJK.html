@@ -1,0 +1,547 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>JJK Turn Battle</title>
+
+<style>
+body{
+background:#0b0f1a;
+color:white;
+font-family:Arial;
+text-align:center;
+overflow:hidden;
+}
+
+.container{
+width:80%;
+margin:auto;
+}
+
+#timer{
+font-size:22px;
+color:yellow;
+margin-bottom:10px;
+}
+
+/* HP BARS */
+
+.hpbar{
+width:100%;
+height:25px;
+background:#222;
+border:2px solid white;
+margin:10px 0;
+}
+
+.hpfill{
+height:100%;
+background:lime;
+}
+
+/* LAYOUT */
+
+#battle{
+display:flex;
+justify-content:space-between;
+}
+
+.box{
+width:45%;
+padding:10px;
+border:2px solid cyan;
+}
+
+/* SHAKE */
+
+.shake{
+animation:shake 0.25s linear infinite;
+}
+
+@keyframes shake{
+0%{transform:translate(2px,2px);}
+25%{transform:translate(-2px,1px);}
+50%{transform:translate(-1px,-2px);}
+75%{transform:translate(1px,-1px);}
+100%{transform:translate(2px,1px);}
+}
+
+/* ATTACK OVERLAY */
+
+#attackOverlay{
+position:fixed;
+top:0;
+left:0;
+width:100%;
+height:100%;
+background:rgba(0,0,0,0.9);
+display:none;
+align-items:center;
+justify-content:center;
+z-index:9999;
+}
+
+#attackOverlay img{
+max-width:75%;
+max-height:75%;
+border:4px solid cyan;
+box-shadow:0 0 60px cyan;
+animation:cinematic 2s ease-in-out;
+}
+
+@keyframes cinematic{
+0%{opacity:0;transform:scale(0.6);}
+50%{opacity:1;transform:scale(1.05);}
+100%{opacity:0;transform:scale(1.1);}
+}
+
+/* DOMAIN BG */
+
+#domainBG{
+position:fixed;
+top:0;
+left:0;
+width:100%;
+height:100%;
+background:radial-gradient(circle,purple,black);
+display:none;
+z-index:9998;
+animation:pulse 2s infinite alternate;
+}
+
+@keyframes pulse{
+from{filter:brightness(0.8);}
+to{filter:brightness(1.4);}
+}
+
+/* DAMAGE TEXT */
+
+.damageText{
+position:absolute;
+color:red;
+font-size:32px;
+font-weight:bold;
+animation:floatUp 1s ease-out;
+pointer-events:none;
+}
+
+@keyframes floatUp{
+0%{opacity:1;transform:translateY(0);}
+100%{opacity:0;transform:translateY(-70px);}
+}
+
+/* FLASH TEXT (MISS + HOLLOW NUKE) */
+
+.flashText{
+position:fixed;
+top:25%;
+width:100%;
+text-align:center;
+font-size:32px;
+font-weight:bold;
+color:red;
+text-shadow:0 0 12px red;
+display:none;
+z-index:10000;
+animation:flash 0.5s infinite alternate;
+}
+
+@keyframes flash{
+from{opacity:0.3;}
+to{opacity:1;}
+}
+
+button{
+margin:5px;
+padding:8px;
+background:black;
+color:white;
+border:1px solid cyan;
+cursor:pointer;
+}
+
+button:disabled{
+opacity:0.5;
+}
+
+</style>
+</head>
+
+<body>
+
+<h1>🔥 JJK TURN BATTLE 🔥</h1>
+
+<h3 id="status">Gojo's Turn</h3>
+<h3 id="timer">Time Left: 10</h3>
+
+<div id="missText" class="flashText">ATTACK MISSED!</div>
+<div id="comboText" class="flashText"></div>
+
+<div id="domainBG"></div>
+
+<div class="container" id="screen">
+
+<div id="battle">
+
+<div class="box">
+
+<h2>Gojo</h2>
+
+<div class="hpbar">
+<div id="gojoBar" class="hpfill" style="width:100%"></div>
+</div>
+
+<p id="gojoHP">100 / 100</p>
+
+<div id="gojoMoves"></div>
+
+</div>
+
+<div class="box">
+
+<h2>Sukuna</h2>
+
+<div class="hpbar">
+<div id="sukunaBar" class="hpfill" style="width:100%"></div>
+</div>
+
+<p id="sukunaHP">100 / 100</p>
+
+<div id="sukunaMoves"></div>
+
+</div>
+
+</div>
+</div>
+
+<div id="attackOverlay">
+<img id="overlayImg">
+</div>
+
+<script>
+
+let gojo = 100
+let sukuna = 100
+
+let turn="Gojo"
+
+let timer=10
+let timerInterval
+
+let skipTurns=0
+let burnInterval=null
+
+let gojoCooldown=[0,0,0,0,0]
+let sukunaCooldown=[0,0,0,0,0]
+
+const MISS_CHANCE=0.20
+const NUKE_CHANCE=0.20
+
+const moves={
+
+Gojo:[
+["Red",12,1,"gojo_red.jpg"],
+["Blue",14,1,"gojo_blue.jpg"],
+["Punch",8,0,"gojo_punch.jpg"],
+["Hollow Purple",22,2,"gojo_purple.jpg"],
+["Infinite Void",28,3,"gojo_domain.jpg"]
+],
+
+Sukuna:[
+["Cleave",12,1,"sukuna_cleave.jpg"],
+["Dismantle",14,1,"sukuna_dismantle.jpg"],
+["Kick",8,0,"sukuna_kick.jpg"],
+["Fire Arrow",20,2,"sukuna_fire.jpg"],
+["Malevolent Shrine",28,3,"sukuna_domain.jpg"]
+]
+
+}
+
+function startTimer(){
+
+clearInterval(timerInterval)
+
+timer=10
+document.getElementById("timer").innerText="Time Left: "+timer
+
+timerInterval=setInterval(()=>{
+
+timer--
+
+document.getElementById("timer").innerText="Time Left: "+timer
+
+if(timer<=0){
+
+clearInterval(timerInterval)
+switchTurn()
+
+}
+
+},1000)
+
+}
+
+function loadButtons(){
+
+let g=document.getElementById("gojoMoves")
+let s=document.getElementById("sukunaMoves")
+
+g.innerHTML=""
+s.innerHTML=""
+
+for(let i=0;i<5;i++){
+
+let gDisabled=(turn!=="Gojo")?"disabled":""
+
+if(i==4 && gojo>30) gDisabled="disabled"
+
+g.innerHTML+=`<button ${gDisabled} onclick="useMove(${i})">${moves.Gojo[i][0]} (CD:${gojoCooldown[i]})</button><br>`
+
+let sDisabled=(turn!=="Sukuna")?"disabled":""
+
+if(i==4 && sukuna>30) sDisabled="disabled"
+
+s.innerHTML+=`<button ${sDisabled} onclick="useMove(${i})">${moves.Sukuna[i][0]} (CD:${sukunaCooldown[i]})</button><br>`
+
+}
+
+}
+
+function updateBars(){
+
+document.getElementById("gojoBar").style.width=gojo+"%"
+document.getElementById("sukunaBar").style.width=sukuna+"%"
+
+document.getElementById("gojoHP").innerText=gojo+" / 100"
+document.getElementById("sukunaHP").innerText=sukuna+" / 100"
+
+}
+
+function switchTurn(){
+
+if(skipTurns>0){
+
+skipTurns--
+turn=(turn==="Gojo")?"Sukuna":"Gojo"
+
+setTimeout(switchTurn,800)
+return
+
+}
+
+turn=(turn==="Gojo")?"Sukuna":"Gojo"
+
+document.getElementById("status").innerText=turn+"'s Turn"
+
+for(let i=0;i<5;i++){
+
+if(gojoCooldown[i]>0)gojoCooldown[i]--
+if(sukunaCooldown[i]>0)sukunaCooldown[i]--
+
+}
+
+loadButtons()
+startTimer()
+
+}
+
+function showDamage(x,y,dmg){
+
+let d=document.createElement("div")
+
+d.className="damageText"
+d.innerText="-"+dmg
+
+d.style.left=x+"px"
+d.style.top=y+"px"
+
+document.body.appendChild(d)
+
+setTimeout(()=>d.remove(),1000)
+
+}
+
+function screenShake(){
+
+let s=document.getElementById("screen")
+
+s.classList.add("shake")
+
+setTimeout(()=>s.classList.remove("shake"),450)
+
+}
+
+function showMiss(){
+
+let m=document.getElementById("missText")
+
+m.style.display="block"
+
+setTimeout(()=>m.style.display="none",1000)
+
+}
+
+function showCombo(text){
+
+let c=document.getElementById("comboText")
+
+c.innerText=text
+c.style.display="block"
+
+setTimeout(()=>c.style.display="none",1400)
+
+}
+
+function hollowNuke(){
+
+showCombo("ITS BOUT TIME!")
+
+setTimeout(()=>{
+
+showCombo("REVERSAL RED + LAPSE BLUE — HOLLOW NUKE!!")
+
+let overlay=document.getElementById("attackOverlay")
+let img=document.getElementById("overlayImg")
+
+overlay.style.display="flex"
+img.src="hollownuke.jpg"
+
+setTimeout(()=>{
+
+overlay.style.display="none"
+
+let dmg=Math.floor(Math.random()*26)+70
+
+sukuna-=dmg
+
+screenShake()
+
+showDamage(window.innerWidth/2,window.innerHeight/2,dmg)
+
+updateBars()
+
+checkWin()
+
+switchTurn()
+
+},2000)
+
+},1400)
+
+}
+
+function startBurn(){
+
+burnInterval=setInterval(()=>{
+
+gojo--
+
+updateBars()
+
+showDamage(window.innerWidth/2,window.innerHeight/2,1)
+
+checkWin()
+
+},2000)
+
+}
+
+function checkWin(){
+
+if(gojo<=0){
+
+alert("🏆 SUKUNA WINS!")
+location.reload()
+
+}
+
+if(sukuna<=0){
+
+alert("🏆 GOJO WINS!")
+location.reload()
+
+}
+
+}
+
+function useMove(i){
+
+document.querySelectorAll("button").forEach(b=>b.disabled=true)
+
+clearInterval(timerInterval)
+
+let attacker=turn
+let defender=(turn==="Gojo")?"Sukuna":"Gojo"
+
+let dmg=moves[attacker][i][1]
+let img=moves[attacker][i][3]
+
+let cdArr=(attacker==="Gojo")?gojoCooldown:sukunaCooldown
+
+if(Math.random()<MISS_CHANCE){
+
+showMiss()
+switchTurn()
+return
+
+}
+
+let overlay=document.getElementById("attackOverlay")
+let overlayImg=document.getElementById("overlayImg")
+
+overlay.style.display="flex"
+overlayImg.src=img
+
+setTimeout(()=>{
+
+overlay.style.display="none"
+
+if(attacker==="Gojo"&&(i===0||i===1)){
+
+if(Math.random()<NUKE_CHANCE){
+
+hollowNuke()
+return
+
+}
+
+}
+
+if(defender==="Gojo")gojo-=dmg
+else sukuna-=dmg
+
+cdArr[i]=moves[attacker][i][2]
+
+if(attacker==="Gojo"&&i===4){
+
+skipTurns=2
+
+}
+
+if(attacker==="Sukuna"&&i===4){
+
+startBurn()
+
+}
+
+screenShake()
+
+showDamage(window.innerWidth/2,window.innerHeight/2,dmg)
+
+updateBars()
+
+checkWin()
+
+switchTurn()
+
+},2000)
+
+}
+
+loadButtons()
+updateBars()
+startTimer()
+
+</script>
+
+</body>
+</html>
